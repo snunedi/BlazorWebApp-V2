@@ -1,0 +1,294 @@
+﻿@page "/"
+@using BlazorBiblioteca.Shared
+@inject HttpClient Http
+
+<PageTitle>Biblioteca</PageTitle>
+
+<h1>LIBROS EN BIBLIOTECA</h1>
+
+<p><b>Estado de la conexión</b></p>
+<p>@conexionServidor</p>
+<p>@conexionLibros</p>
+
+<hr />
+
+<h2>FORMULARIO</h2>
+
+<EditForm Model="@libro" OnValidSubmit="CreateOrUpdateLibro">
+    @* --- Errores individuales debajo del formulario --- *@
+    @if (errores.Count > 0)
+    {
+        <ul style="color:black;">
+            @foreach (var error in errores)
+            {
+                <li>@error</li>
+            }
+        </ul>
+    }
+
+    <label for="nombre">Nombre del Libro:</label>
+    <InputText id="nombre" @bind-Value="libro.NombreLibro"></InputText>
+
+    <label for="autor">Autor:</label>
+    <InputText id="autor" @bind-Value="libro.Autor"></InputText>
+
+    <label for="paginas">Número de Páginas:</label>
+    <InputText id="paginas" @bind-Value="numPaginasString"></InputText>
+
+    <label for="fecha">Fecha de Publicación:</label>
+    <InputText id="fecha" @bind-Value="fechaString"></InputText>
+
+    <button type="submit">Guardar Libro</button>
+</EditForm>
+
+<hr />
+
+@* --- Mensaje general antes del listado --- *@
+@if (!string.IsNullOrEmpty(message))
+{
+    <p><strong>@message</strong></p>
+}
+
+<hr />
+
+<div class="column">
+    @if (libros.Count == 0)
+    {
+        <h3>No existen libros en la biblioteca actualmente</h3>
+    }
+    else
+    {
+        <p><strong>LISTADO DE LIBROS</strong></p>
+        <table border="1">
+            <thead>
+                <tr>
+                    <th>Id</th>
+                    <th>Nombre</th>
+                    <th>Autor</th>
+                    <th>Páginas</th>
+                    <th>Fecha Publicación</th>
+                    <th>Editar</th>
+                    <th>Eliminar</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var libroItem in libros)
+                {
+                    <tr @key="libroItem.Id">
+                        <td>@libroItem.Id</td>
+                        <td>@libroItem.NombreLibro</td>
+                        <td>@libroItem.Autor</td>
+                        <td>@libroItem.NumPaginas</td>
+                        <td>@libroItem.FechaPublicacion?.ToString("dd/MM/yyyy")</td>
+                        <td><button @onclick="() => EditarLibro(libroItem)">Editar</button></td>
+                        <td><button @onclick="() => DeleteLibro(libroItem.Id)">Eliminar</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    string message = string.Empty;
+    List<string> errores = new();
+    List<Libro> libros = new();
+    Libro libro { get; set; } = new() { FechaPublicacion = DateTime.Today };
+
+    private string? conexionServidor;
+    private string? conexionLibros;
+    private string url = "https://localhost:7003";
+
+    private string numPaginasString
+    {
+        get => libro.NumPaginas == 0 ? string.Empty : libro.NumPaginas.ToString();
+        set
+        {
+            if (int.TryParse(value, out int result) && result >= 1 && result <= 20000)
+            {
+                libro.NumPaginas = result;
+                errores.Remove("Debe ingresar un número válido de páginas");
+            }
+            else
+            {
+                libro.NumPaginas = 0;
+                if (!errores.Contains("Debe ingresar un número válido de páginas"))
+                    errores.Add("Debe ingresar un número válido de páginas");
+            }
+        }
+    }
+
+    private string fechaString
+    {
+        get => libro.FechaPublicacion?.ToString("yyyy-MM-dd") ?? "";
+        set
+        {
+            if (DateTime.TryParse(value, out DateTime dt))
+            {
+                libro.FechaPublicacion = dt;
+                errores.Remove("Fecha inválida");
+            }
+            else
+            {
+                libro.FechaPublicacion = null;
+                if (!errores.Contains("Fecha inválida"))
+                    errores.Add("Fecha inválida");
+            }
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await ProbarConexionServidor();
+        await ProbarConexionLibros();
+        await GetLibros();
+    }
+
+    private async Task ProbarConexionServidor()
+    {
+        conexionServidor = "Conectando...";
+        try
+        {
+            conexionServidor = await Http.GetStringAsync($"{url}/api/Libro/ConexionServidor");
+        }
+        catch
+        {
+            conexionServidor = "Error de conexión con el servidor";
+        }
+    }
+
+    private async Task ProbarConexionLibros()
+    {
+        conexionLibros = "Conectando...";
+        try
+        {
+            conexionLibros = await Http.GetStringAsync($"{url}/api/Libro/ConexionBiblioteca");
+        }
+        catch
+        {
+            conexionLibros = "Error de conexión con la base de datos";
+        }
+    }
+
+    private async Task GetLibros()
+    {
+        try
+        {
+            var result = await Http.GetFromJsonAsync<List<Libro>>($"{url}/api/Libro/LibrosListar");
+            if (result != null)
+                libros = result;
+        }
+        catch
+        {
+            message = "Error al obtener libros desde el servidor";
+        }
+    }
+
+    private async Task CreateOrUpdateLibro()
+    {
+        errores.Clear();
+
+        // Validaciones manuales
+        if (string.IsNullOrWhiteSpace(libro.NombreLibro))
+            errores.Add("El nombre del libro es obligatorio");
+        if (string.IsNullOrWhiteSpace(libro.Autor))
+            errores.Add("El autor es obligatorio");
+        if (libro.NumPaginas == 0)
+            errores.Add("Debe ingresar un número válido de páginas");
+        if (!libro.FechaPublicacion.HasValue)
+            errores.Add("Fecha inválida");
+
+        // Validación duplicados
+        if (libros.Any(l => l.NombreLibro == libro.NombreLibro && l.Autor == libro.Autor && l.Id != libro.Id))
+            errores.Add("Ya existe un libro con ese nombre y autor");
+
+        if (errores.Count > 0)
+        {
+            message = "Error al ingresar nuevo Libro";
+            return;
+        }
+
+        if (libro.Id == 0)
+            await CreateLibro();
+        else
+            await UpdateLibro();
+    }
+
+    private async Task CreateLibro()
+    {
+        try
+        {
+            var res = await Http.PostAsJsonAsync($"{url}/api/Libro/LibroAgregar", libro);
+            if (res.IsSuccessStatusCode)
+            {
+                message = "Se ha ingresado un nuevo libro en la Biblioteca";
+                libro = new Libro { FechaPublicacion = DateTime.Today };
+            }
+            else
+            {
+                message = "Error al ingresar nuevo Libro";
+            }
+        }
+        catch
+        {
+            message = "Error al ingresar nuevo Libro";
+        }
+        await GetLibros();
+    }
+
+    private async Task UpdateLibro()
+    {
+        try
+        {
+            var res = await Http.PutAsJsonAsync($"{url}/api/Libro/libro/{libro.Id}", libro);
+            if (res.IsSuccessStatusCode)
+            {
+                message = $"Se ha actualizado el libro {libro.NombreLibro}";
+            }
+            else
+            {
+                message = $"Error al actualizar el libro {libro.NombreLibro}";
+            }
+        }
+        catch
+        {
+            message = $"Error al actualizar el libro {libro.NombreLibro}";
+        }
+        libro = new Libro { FechaPublicacion = DateTime.Today };
+        await GetLibros();
+    }
+
+    private async Task DeleteLibro(int id)
+    {
+        try
+        {
+            var res = await Http.DeleteAsync($"{url}/api/Libro/libro/{id}");
+            if (res.IsSuccessStatusCode)
+            {
+                message = "Libro eliminado correctamente";
+            }
+            else
+            {
+                message = "Error al eliminar libro";
+            }
+        }
+        catch
+        {
+            message = "Error al eliminar libro";
+        }
+        await GetLibros();
+    }
+
+    private void EditarLibro(Libro libroItem)
+    {
+        libro = new Libro
+        {
+            Id = libroItem.Id,
+            NombreLibro = libroItem.NombreLibro,
+            Autor = libroItem.Autor,
+            NumPaginas = libroItem.NumPaginas,
+            FechaPublicacion = libroItem.FechaPublicacion ?? DateTime.Today
+        };
+    }
+}
+
